@@ -35,7 +35,7 @@ import service.TrendPoint;
 public class MockDataSource implements UiDataSource {
 
     private static final int DAYS_OF_HISTORY = 75;
-    private static final int MIN_BASELINE_POINTS = 3;
+    private static final int MIN_BASELINE_POINTS = 5;
     private static final String STATUS_POSSIBLE_ANOMALY = "POSSIBLE_ANOMALY";
 
     private final List<Building> buildings = new ArrayList<>();
@@ -124,9 +124,9 @@ public class MockDataSource implements UiDataSource {
                 for (LocalDate day = start; !day.isAfter(end); day = day.plusDays(1)) {
                     if (!day.equals(start)) {
                         int daysAgo = (int) ChronoUnit.DAYS.between(day, end);
-                        double use = perMeter * weekdayFactor(spec.type(), day.getDayOfWeek())
-                                * (0.93 + random.nextDouble() * 0.14)
-                                * meterSpikes.getOrDefault(daysAgo, 1.0);
+                        Double spike = meterSpikes.get(daysAgo);
+                        double factor = spike != null ? spike : weekdayFactor(spec.type(), day.getDayOfWeek());
+                        double use = perMeter * factor * (0.93 + random.nextDouble() * 0.14);
                         cumulative += Math.round(use);
                     }
                     LocalDateTime recordedAt = day.atTime(8, 30).plusMinutes(random.nextInt(90));
