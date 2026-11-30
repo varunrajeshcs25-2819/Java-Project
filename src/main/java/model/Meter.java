@@ -60,6 +60,14 @@ public class Meter {
         this.active = active;
     }
 
+    public String getCategoryLabel() {
+        return "GENERAL";
+    }
+
+    public double getDefaultAnomalyThresholdPercent() {
+        return 30.0;
+    }
+
     @Override
     public String toString() {
         return meterCode + " (" + unit + ")";
