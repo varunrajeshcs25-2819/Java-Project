@@ -68,6 +68,16 @@ class DataLayerTest {
         loader.loadDemoData();
         assertTrue(buildingRepo.findAll().size() >= 8);
         assertTrue(meterRepo.findAll().size() >= 12);
+        assertTrue(db.hasDemoData());
+
+        Meter firstMeter = meterRepo.findAll().get(0);
+        assertTrue(meterRepo.findById(firstMeter.getId()).isPresent());
+        firstMeter.setActive(false);
+        meterRepo.update(firstMeter);
+        assertTrue(meterRepo.findById(firstMeter.getId()).map(m -> !m.isActive()).orElse(false));
+
+        db.setAnomalyBaselineDays(10);
+        assertEquals(10, db.getAnomalyBaselineDays());
 
         db.backupDatabase(backupFile);
         assertTrue(Files.exists(backupFile));
@@ -75,8 +85,10 @@ class DataLayerTest {
         loader.removeDemoData();
         assertEquals(0, buildingRepo.findAll().size());
         assertEquals(0, meterRepo.findAll().size());
+        assertEquals(false, db.hasDemoData());
 
         db.restoreDatabase(backupFile);
         assertTrue(buildingRepo.findAll().size() >= 8);
+        assertTrue(db.hasDemoData());
     }
 }

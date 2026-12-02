@@ -107,6 +107,9 @@ public class Database {
 
             INSERT OR IGNORE INTO settings (setting_key, setting_value)
             VALUES ('anomaly_threshold_percent', '30.0');
+
+            INSERT OR IGNORE INTO settings (setting_key, setting_value)
+            VALUES ('anomaly_baseline_days', '7');
             """;
 
         try (Connection conn = getConnection();
@@ -152,6 +155,26 @@ public class Database {
 
     public void setAnomalyThresholdPercent(double thresholdPercent) {
         setSetting("anomaly_threshold_percent", Double.toString(thresholdPercent));
+    }
+
+    public int getAnomalyBaselineDays() {
+        return Integer.parseInt(getSetting("anomaly_baseline_days", "7"));
+    }
+
+    public void setAnomalyBaselineDays(int baselineDays) {
+        setSetting("anomaly_baseline_days", Integer.toString(baselineDays));
+    }
+
+    public boolean hasDemoData() {
+        String sql = "SELECT EXISTS(SELECT 1 FROM buildings WHERE is_demo = 1) "
+            + "OR EXISTS(SELECT 1 FROM readings WHERE is_demo = 1)";
+        try (Connection conn = getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql);
+             ResultSet rs = ps.executeQuery()) {
+            return rs.next() && rs.getInt(1) == 1;
+        } catch (SQLException e) {
+            throw new IllegalStateException("Failed to check demo data status", e);
+        }
     }
 
     public void backupDatabase(Path targetPath) {

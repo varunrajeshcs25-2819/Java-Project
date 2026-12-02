@@ -7,8 +7,6 @@ import java.util.List;
 import javafx.beans.property.ReadOnlyObjectWrapper;
 import javafx.beans.property.ReadOnlyStringWrapper;
 import javafx.geometry.Pos;
-import javafx.print.PageLayout;
-import javafx.print.PrinterJob;
 import javafx.scene.Node;
 import javafx.scene.Parent;
 import javafx.scene.control.Button;
@@ -22,23 +20,27 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
-import javafx.scene.transform.Scale;
 import javafx.stage.FileChooser;
+import report.CsvExporter;
+import report.PrintView;
+import report.Report;
+import service.BuildingConsumption;
+import service.Recommendation;
 import ui.Page;
 import ui.UiConstants;
 import ui.UiFormat;
 import ui.components.Components;
 import ui.components.Fields;
-import ui.data.BuildingUsage;
 import ui.data.UiDataSource;
-import ui.data.mock.UiCsvExport;
-import ui.data.mock.UiReport;
 
 /**
- * Reports: pick a date range, generate a consumption summary, then export
- * it as CSV or print it.
+ * Reports: pick a date range, generate a consumption summary via
+ * {@link report.ReportService}, then export it as CSV or print it.
  */
 public class ReportsView extends BaseView {
+
+    private final CsvExporter csvExporter = new CsvExporter();
+    private final PrintView printView = new PrintView();
 
     private DatePicker fromPicker;
     private DatePicker toPicker;
@@ -46,9 +48,10 @@ public class ReportsView extends BaseView {
     private Label actionStatus;
     private Button exportButton;
     private Button printButton;
+    private Button printHtmlButton;
     private final StackPane reportArea = new StackPane();
     private VBox reportCard;
-    private UiReport current;
+    private Report current;
 
     public ReportsView(UiDataSource data) {
         super(Page.REPORTS, data);
@@ -81,17 +84,23 @@ public class ReportsView extends BaseView {
         exportButton.setMinWidth(Region.USE_PREF_SIZE);
         exportButton.setDisable(true);
         exportButton.setOnAction(e -> exportCsv());
+
         printButton = Components.secondaryButton("Print");
         printButton.setMinWidth(Region.USE_PREF_SIZE);
         printButton.setDisable(true);
         printButton.setOnAction(e -> print());
+
+        printHtmlButton = Components.secondaryButton("Print view");
+        printHtmlButton.setMinWidth(Region.USE_PREF_SIZE);
+        printHtmlButton.setDisable(true);
+        printHtmlButton.setOnAction(e -> openPrintHtmlView());
 
         HBox controls = new HBox(UiConstants.SPACE_S,
                 Fields.field("From", fromPicker),
                 Fields.field("To", toPicker),
                 thisMonth, lastMonth, generate,
                 Components.hSpacer(),
-                exportButton, printButton);
+                exportButton, printHtmlButton, printButton);
         controls.setAlignment(Pos.BOTTOM_LEFT);
 
         actionStatus = new Label();
@@ -130,80 +139,116 @@ public class ReportsView extends BaseView {
             Fields.showError(rangeError, fromPicker, "The To date can't be in the future.");
             return;
         }
-        runInBackground(() -> UiReport.generate(data, from, to), this::show);
+        runInBackground(() -> data.generateReport(from, to), this::show);
     }
 
-    private void show(UiReport report) {
+    private void show(Report report) {
         current = report;
-        boolean hasData = report.totalLitres() > 0;
+        boolean hasData = report.getTotalLitres() > 0;
         exportButton.setDisable(!hasData);
         printButton.setDisable(!hasData);
+        printHtmlButton.setDisable(!hasData);
         if (!hasData) {
             reportArea.getChildren().setAll(Components.card(Components.emptyState("Nothing to report",
-                    "There are no readings between " + UiFormat.date(report.from()) + " and "
-                            + UiFormat.date(report.to()) + ".")));
+                    "There are no readings between " + UiFormat.date(report.getFrom()) + " and "
+                            + UiFormat.date(report.getTo()) + ".")));
             return;
         }
         reportCard = buildReport(report);
         reportArea.getChildren().setAll(reportCard);
     }
 
-    private VBox buildReport(UiReport r) {
+    private VBox buildReport(Report r) {
         Label title = new Label("Water consumption report");
         title.getStyleClass().add("card-title");
-        Label period = Components.secondaryText(UiFormat.date(r.from()) + " to " + UiFormat.date(r.to())
-                + " (" + r.days() + (r.days() == 1 ? " day" : " days") + ") · generated "
-                + UiFormat.date(r.generatedAt()));
+        Label period = Components.secondaryText(UiFormat.date(r.getFrom()) + " to " + UiFormat.date(r.getTo())
+                + " (" + r.getDays() + (r.getDays() == 1 ? " day" : " days") + ") · generated "
+                + UiFormat.date(r.getGeneratedAt()));
 
         HBox stats = new HBox(UiConstants.SPACE_M,
-                Components.statCard("Total consumption", UiFormat.litres(r.totalLitres())),
-                Components.statCard("Daily average", UiFormat.litres(r.dailyAverage())),
+                Components.statCard("Total consumption", UiFormat.litres(r.getTotalLitres())),
+                Components.statCard("Daily average", UiFormat.litres(r.getDailyAverage())),
                 Components.statCard("Peak day",
-                        r.peakDay() == null ? "–" : UiFormat.litres(r.peakDay().getLitres()),
-                        r.peakDay() == null ? null : UiFormat.date(r.peakDay().getDate())),
-                Components.statCard("Possible anomalies", String.valueOf(r.alerts().size())));
+                        r.getPeakDay() == null ? "–" : UiFormat.litres(r.getPeakDay().getLitres()),
+                        r.getPeakDay() == null ? null : UiFormat.date(r.getPeakDay().getDate())),
+                Components.statCard("Possible anomalies", String.valueOf(r.getAlerts().size())));
         stats.getChildren().forEach(n -> HBox.setHgrow(n, Priority.ALWAYS));
+
+        Label disclaimer = Components.secondaryText(r.getAnomalyNote());
 
         Label byBuilding = new Label("By building");
         byBuilding.getStyleClass().add("card-title");
-        TableView<BuildingUsage> buildings = buildingTable(r);
+        TableView<BuildingConsumption> buildings = buildingTable(r);
+
+        Label byArea = new Label("Highest-use areas");
+        byArea.getStyleClass().add("card-title");
+        TableView<Report.AreaSummary> areas = areaTable(r);
 
         Label anomalies = new Label("Possible anomalies");
         anomalies.getStyleClass().add("card-title");
-        Node alertsNode = r.alerts().isEmpty()
+        Node alertsNode = r.getAlerts().isEmpty()
                 ? Components.secondaryText("No unusual usage in this period.")
-                : alertTable(r.alerts());
+                : alertTable(r.getAlerts());
 
-        VBox card = Components.card(new VBox(2, title, period), stats, byBuilding, buildings, anomalies, alertsNode);
-        return card;
+        Label suggestionsTitle = new Label("Conservation suggestions");
+        suggestionsTitle.getStyleClass().add("card-title");
+        VBox suggestionsList = new VBox(6);
+        for (Recommendation rec : r.getRecommendations()) {
+            String scope = rec.getAreaType() != null ? UiFormat.titleCase(rec.getAreaType().name()) : "Campus";
+            Label item = Components.secondaryText("• [" + scope + "] " + rec.getTitle() + " — " + rec.getDescription());
+            suggestionsList.getChildren().add(item);
+        }
+
+        return Components.card(
+                new VBox(2, title, period),
+                stats,
+                disclaimer,
+                byBuilding, buildings,
+                byArea, areas,
+                anomalies, alertsNode,
+                suggestionsTitle, suggestionsList);
     }
 
-    private TableView<BuildingUsage> buildingTable(UiReport r) {
-        TableView<BuildingUsage> t = new TableView<>();
-        t.getItems().setAll(r.buildings());
-        TableColumn<BuildingUsage, String> name = new TableColumn<>("Building");
-        name.setCellValueFactory(c -> new ReadOnlyStringWrapper(c.getValue().buildingName()));
-        TableColumn<BuildingUsage, String> type = new TableColumn<>("Area type");
-        type.setCellValueFactory(c -> new ReadOnlyStringWrapper(c.getValue().areaType() == null
-                ? "" : UiFormat.titleCase(c.getValue().areaType().name())));
+    private TableView<BuildingConsumption> buildingTable(Report r) {
+        TableView<BuildingConsumption> t = new TableView<>();
+        t.getItems().setAll(r.getBuildingTotals());
+        TableColumn<BuildingConsumption, String> name = new TableColumn<>("Building");
+        name.setCellValueFactory(c -> new ReadOnlyStringWrapper(c.getValue().getBuildingName()));
+        TableColumn<BuildingConsumption, String> type = new TableColumn<>("Area type");
+        type.setCellValueFactory(c -> new ReadOnlyStringWrapper(c.getValue().getAreaType() == null
+                ? "" : UiFormat.titleCase(c.getValue().getAreaType().name())));
         t.getColumns().add(name);
         t.getColumns().add(type);
-        t.getColumns().add(numberCol("Total", b -> UiFormat.litres(b.totalLitres())));
-        t.getColumns().add(numberCol("Per day", b -> UiFormat.litres(b.totalLitres() / r.days())));
-        t.getColumns().add(numberCol("Share", b -> UiFormat.percent(b.sharePercent())));
+        t.getColumns().add(numberCol("Total", b -> UiFormat.litres(b.getTotalLitres())));
+        t.getColumns().add(numberCol("Per day", b -> UiFormat.litres(b.getAverageDailyLitres())));
+        t.getColumns().add(numberCol("Share", b -> UiFormat.percent(b.getSharePercent())));
         t.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
-        fitHeight(t, r.buildings().size());
+        fitHeight(t, r.getBuildingTotals().size());
         return t;
     }
 
-    private TableView<UiReport.AlertLine> alertTable(List<UiReport.AlertLine> alerts) {
-        TableView<UiReport.AlertLine> t = new TableView<>();
+    private TableView<Report.AreaSummary> areaTable(Report r) {
+        TableView<Report.AreaSummary> t = new TableView<>();
+        t.getItems().setAll(r.getHighestUseAreas());
+        TableColumn<Report.AreaSummary, String> type = new TableColumn<>("Area type");
+        type.setCellValueFactory(c -> new ReadOnlyStringWrapper(
+                c.getValue().areaType() == null ? "" : UiFormat.titleCase(c.getValue().areaType().name())));
+        t.getColumns().add(type);
+        t.getColumns().add(numberCol("Total", a -> UiFormat.litres(a.totalLitres())));
+        t.getColumns().add(numberCol("Share", a -> UiFormat.percent(a.sharePercent())));
+        t.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+        fitHeight(t, r.getHighestUseAreas().size());
+        return t;
+    }
+
+    private TableView<Report.AlertLine> alertTable(List<Report.AlertLine> alerts) {
+        TableView<Report.AlertLine> t = new TableView<>();
         t.getItems().setAll(alerts);
-        TableColumn<UiReport.AlertLine, String> date = new TableColumn<>("Date");
+        TableColumn<Report.AlertLine, String> date = new TableColumn<>("Date");
         date.setCellValueFactory(c -> new ReadOnlyStringWrapper(UiFormat.date(c.getValue().date())));
-        TableColumn<UiReport.AlertLine, String> building = new TableColumn<>("Building");
+        TableColumn<Report.AlertLine, String> building = new TableColumn<>("Building");
         building.setCellValueFactory(c -> new ReadOnlyStringWrapper(c.getValue().buildingName()));
-        TableColumn<UiReport.AlertLine, String> meter = new TableColumn<>("Meter");
+        TableColumn<Report.AlertLine, String> meter = new TableColumn<>("Meter");
         meter.setCellValueFactory(c -> new ReadOnlyStringWrapper(c.getValue().meterCode()));
         t.getColumns().add(date);
         t.getColumns().add(building);
@@ -248,14 +293,14 @@ public class ReportsView extends BaseView {
         FileChooser chooser = new FileChooser();
         chooser.setTitle("Export report as CSV");
         chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("CSV files", "*.csv"));
-        chooser.setInitialFileName("water-report-" + current.from() + "-to-" + current.to() + ".csv");
+        chooser.setInitialFileName("water-report-" + current.getFrom() + "-to-" + current.getTo() + ".csv");
         File file = chooser.showSaveDialog(reportArea.getScene().getWindow());
         if (file == null) {
             return;
         }
-        UiReport report = current;
+        Report report = current;
         runInBackground(() -> {
-            UiCsvExport.write(report, file.toPath());
+            csvExporter.export(report, file.toPath());
             return file;
         }, saved -> actionStatus.setText("Saved " + saved.getName()), error -> {
             String message = error instanceof IOException ? error.getMessage() : String.valueOf(error);
@@ -263,31 +308,22 @@ public class ReportsView extends BaseView {
         });
     }
 
+    private void openPrintHtmlView() {
+        if (current == null) {
+            return;
+        }
+        Report report = current;
+        runInBackground(() -> printView.exportTempHtmlAndOpen(report),
+                path -> actionStatus.setText("Opened print view: " + path.getFileName()),
+                error -> Dialogs.error("Couldn't open print view", String.valueOf(error)));
+    }
+
     private void print() {
         if (reportCard == null) {
             return;
         }
-        PrinterJob job = PrinterJob.createPrinterJob();
-        if (job == null) {
-            Dialogs.error("No printer found", "Set up a printer (or Save as PDF) and try again.");
-            return;
-        }
-        if (!job.showPrintDialog(reportArea.getScene().getWindow())) {
-            return;
-        }
-        PageLayout layout = job.getJobSettings().getPageLayout();
-        double scale = Math.min(1.0, Math.min(
-                layout.getPrintableWidth() / reportCard.getBoundsInParent().getWidth(),
-                layout.getPrintableHeight() / reportCard.getBoundsInParent().getHeight()));
-        Scale transform = new Scale(scale, scale);
-        reportCard.getTransforms().add(transform);
-        boolean printed = job.printPage(reportCard);
-        reportCard.getTransforms().remove(transform);
-        if (printed) {
-            job.endJob();
+        if (printView.printNode(reportCard, reportArea.getScene().getWindow())) {
             actionStatus.setText("Report sent to the printer.");
-        } else {
-            Dialogs.error("Printing failed", "The report couldn't be printed.");
         }
     }
 }

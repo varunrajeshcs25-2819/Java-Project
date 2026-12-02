@@ -1,5 +1,6 @@
 package ui.views;
 
+import java.io.File;
 import javafx.geometry.Pos;
 import javafx.scene.Parent;
 import javafx.scene.control.Button;
@@ -8,6 +9,7 @@ import javafx.scene.control.TextField;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
+import javafx.stage.FileChooser;
 import ui.Page;
 import ui.UiConstants;
 import ui.UiFormat;
@@ -34,6 +36,7 @@ public class SettingsView extends BaseView {
     private Label example;
     private Label dataSummary;
     private Label dataStatus;
+    private Label backupStatus;
 
     public SettingsView(UiDataSource data) {
         super(Page.SETTINGS, data);
@@ -41,7 +44,11 @@ public class SettingsView extends BaseView {
 
     @Override
     protected Parent build() {
-        return scrollPage(new VBox(buildAnomalyCard(), buildDataCard()));
+        VBox content = new VBox(buildAnomalyCard(), buildDataCard());
+        if (data.supportsBackup()) {
+            content.getChildren().add(buildBackupCard());
+        }
+        return scrollPage(content);
     }
 
     // ---------------------------------------------------------------- anomaly
@@ -168,6 +175,7 @@ public class SettingsView extends BaseView {
             return true;
         }, done -> {
             dataStatus.setText("Demo data loaded.");
+            notifySourceChanged();
             refresh();
         });
     }
@@ -183,6 +191,70 @@ public class SettingsView extends BaseView {
             return true;
         }, done -> {
             dataStatus.setText("Demo data removed.");
+            notifySourceChanged();
+            refresh();
+        });
+    }
+
+    // --------------------------------------------------------- backup/restore
+
+    private VBox buildBackupCard() {
+        Label title = new Label("Database backup & restore");
+        title.getStyleClass().add("card-title");
+        Label intro = Components.secondaryText(
+                "Save a clean copy of the SQLite database file or restore from a previous backup.");
+
+        Button backupBtn = Components.secondaryButton("Back up database...");
+        backupBtn.setMinWidth(Region.USE_PREF_SIZE);
+        backupBtn.setOnAction(e -> backupDatabase());
+
+        Button restoreBtn = Components.secondaryButton("Restore backup...");
+        restoreBtn.setMinWidth(Region.USE_PREF_SIZE);
+        restoreBtn.setOnAction(e -> restoreDatabase());
+
+        backupStatus = new Label();
+        backupStatus.getStyleClass().add("success-text");
+        HBox actions = new HBox(UiConstants.SPACE_S, backupBtn, restoreBtn, backupStatus);
+        actions.setAlignment(Pos.CENTER_LEFT);
+
+        VBox card = Components.card(new VBox(4, title, intro), actions);
+        card.setMaxWidth(720);
+        return card;
+    }
+
+    private void backupDatabase() {
+        FileChooser chooser = new FileChooser();
+        chooser.setTitle("Back up database");
+        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("SQLite database (*.db)", "*.db"));
+        chooser.setInitialFileName("water_audit_backup_" + data.today() + ".db");
+        File file = chooser.showSaveDialog(thresholdInput.getScene().getWindow());
+        if (file == null) {
+            return;
+        }
+        runInBackground(() -> {
+            data.backupDatabase(file.toPath());
+            return file;
+        }, saved -> backupStatus.setText("Backup saved to " + saved.getName()));
+    }
+
+    private void restoreDatabase() {
+        FileChooser chooser = new FileChooser();
+        chooser.setTitle("Restore database from backup");
+        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("SQLite database (*.db)", "*.db"));
+        File file = chooser.showOpenDialog(thresholdInput.getScene().getWindow());
+        if (file == null) {
+            return;
+        }
+        if (!Dialogs.confirm("Restore database?",
+                "This replaces the current database with " + file.getName() + ".", "Restore", true)) {
+            return;
+        }
+        runInBackground(() -> {
+            data.restoreDatabase(file.toPath());
+            return file;
+        }, restored -> {
+            backupStatus.setText("Restored from " + restored.getName());
+            notifySourceChanged();
             refresh();
         });
     }

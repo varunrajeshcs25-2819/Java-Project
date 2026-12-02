@@ -1,5 +1,7 @@
 package ui.data;
 
+import java.io.IOException;
+import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
@@ -8,6 +10,8 @@ import model.AuditEntry;
 import model.Building;
 import model.Meter;
 import model.Reading;
+import report.CsvReadingImporter;
+import report.Report;
 import service.TrendPoint;
 
 /**
@@ -50,6 +54,8 @@ public interface UiDataSource {
 
     void deleteReading(int readingId);
 
+    CsvReadingImporter.ImportResult importReadingsCsv(Path csvPath) throws IOException;
+
     // Consumption
     double getTodayTotal();
 
@@ -64,10 +70,13 @@ public interface UiDataSource {
 
     String explainAlert(Alert alert);
 
+    // Reports
+    Report generateReport(LocalDate from, LocalDate to);
+
     // History
     List<AuditEntry> getAuditLog();
 
-    // Settings
+    // Settings & maintenance
     double getThresholdPercent();
 
     void setThresholdPercent(double percent);
@@ -79,4 +88,16 @@ public interface UiDataSource {
     void loadDemoData();
 
     void removeDemoData();
+
+    default boolean supportsBackup() {
+        return false;
+    }
+
+    default void backupDatabase(Path targetPath) {
+        throw new UnsupportedOperationException("Database backup is only supported with SQLite storage.");
+    }
+
+    default void restoreDatabase(Path sourcePath) {
+        throw new UnsupportedOperationException("Database restore is only supported with SQLite storage.");
+    }
 }

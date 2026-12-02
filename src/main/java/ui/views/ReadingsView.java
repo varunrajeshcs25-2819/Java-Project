@@ -1,5 +1,7 @@
 package ui.views;
 
+import java.io.File;
+import java.io.IOException;
 import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.List;
@@ -28,11 +30,13 @@ import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
+import javafx.stage.FileChooser;
 import javafx.util.StringConverter;
 import model.Building;
 import model.InvalidReadingException;
 import model.Meter;
 import model.Reading;
+import report.CsvReadingImporter;
 import ui.Page;
 import ui.UiConstants;
 import ui.UiFormat;
@@ -142,10 +146,12 @@ public class ReadingsView extends BaseView {
         VBox.setVgrow(table, Priority.ALWAYS);
 
         countLabel = Components.secondaryText("");
+        Button importCsv = Components.secondaryButton("Import CSV");
+        importCsv.setOnAction(e -> importCsv());
         Button edit = Components.secondaryButton("Edit selected");
         edit.disableProperty().bind(table.getSelectionModel().selectedItemProperty().isNull());
         edit.setOnAction(e -> startEdit(table.getSelectionModel().getSelectedItem()));
-        HBox footer = new HBox(UiConstants.SPACE_S, countLabel, Components.hSpacer(), edit);
+        HBox footer = new HBox(UiConstants.SPACE_S, countLabel, Components.hSpacer(), importCsv, edit);
         footer.setAlignment(Pos.CENTER_LEFT);
 
         VBox card = Components.card(filters, table, footer);
@@ -508,6 +514,37 @@ public class ReadingsView extends BaseView {
             clearForm();
             formStatus.setText("Reading deleted.");
             refresh();
+        });
+    }
+
+    private void importCsv() {
+        FileChooser chooser = new FileChooser();
+        chooser.setTitle("Import meter readings CSV");
+        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("CSV files", "*.csv"));
+        File file = chooser.showOpenDialog(table.getScene().getWindow());
+        if (file == null) {
+            return;
+        }
+        runInBackground(() -> data.importReadingsCsv(file.toPath()), result -> {
+            refresh();
+            StringBuilder summary = new StringBuilder();
+            summary.append(String.format(
+                    "Processed %d row(s): %d accepted, %d rejected.",
+                    result.totalRows(), result.acceptedCount(), result.rejectedCount()));
+            List<CsvReadingImporter.RowResult> rejected = result.rows().stream()
+                    .filter(r -> !r.accepted())
+                    .limit(8)
+                    .toList();
+            if (!rejected.isEmpty()) {
+                summary.append("\n\nSample rejected rows:");
+                for (CsvReadingImporter.RowResult r : rejected) {
+                    summary.append("\n• Line ").append(r.lineNumber()).append(": ").append(r.reason());
+                }
+            }
+            Dialogs.info("CSV import complete", summary.toString());
+        }, error -> {
+            String message = error instanceof IOException ? error.getMessage() : String.valueOf(error);
+            Dialogs.error("Couldn't import CSV", message);
         });
     }
 

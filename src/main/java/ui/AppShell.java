@@ -41,6 +41,7 @@ public class AppShell {
     private final StackPane content = new StackPane();
     private final Label pageTitle = new Label();
     private final Label loadingLabel = new Label("Loading…");
+    private final Label sourceBadge = new Label();
     private final ToggleGroup navGroup = new ToggleGroup();
 
     private final Map<Page, Function<UiDataSource, BaseView>> factories = new EnumMap<>(Page.class);
@@ -105,20 +106,29 @@ public class AppShell {
         loadingLabel.setVisible(false);
         loadingLabel.managedProperty().bind(loadingLabel.visibleProperty());
 
-        HBox bar = new HBox(UiConstants.SPACE_M, pageTitle, Components.hSpacer(), loadingLabel);
-        if (data.isSampleData()) {
-            Label badge = new Label(data.getSourceLabel());
-            badge.getStyleClass().add("badge");
-            bar.getChildren().add(badge);
-        }
+        sourceBadge.getStyleClass().addAll("badge", "amber");
+        sourceBadge.managedProperty().bind(sourceBadge.visibleProperty());
+        updateSourceBadge();
+
+        HBox bar = new HBox(UiConstants.SPACE_M, pageTitle, Components.hSpacer(), loadingLabel, sourceBadge);
         bar.setAlignment(Pos.CENTER_LEFT);
         bar.getStyleClass().add("top-bar");
         return bar;
     }
 
+    private void updateSourceBadge() {
+        boolean sample = data.isSampleData();
+        sourceBadge.setText(sample ? data.getSourceLabel() : "");
+        sourceBadge.setVisible(sample);
+    }
+
     /** Shows a screen, building it the first time and refreshing its data every time. */
     public void navigate(Page page) {
-        BaseView view = views.computeIfAbsent(page, p -> factories.get(p).apply(data));
+        BaseView view = views.computeIfAbsent(page, p -> {
+            BaseView created = factories.get(p).apply(data);
+            created.setOnSourceChanged(this::updateSourceBadge);
+            return created;
+        });
         pageTitle.setText(view.getTitle());
         content.getChildren().setAll(view.getRoot());
         loadingLabel.visibleProperty().unbind();
@@ -128,6 +138,7 @@ public class AppShell {
         if (!button.isSelected()) {
             button.setSelected(true);
         }
+        updateSourceBadge();
         view.refresh();
     }
 

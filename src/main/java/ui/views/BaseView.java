@@ -24,10 +24,21 @@ public abstract class BaseView {
     private final SimpleBooleanProperty loading = new SimpleBooleanProperty(false);
     private int runningTasks = 0;
     private Parent root;
+    private Runnable onSourceChanged;
 
     protected BaseView(Page page, UiDataSource data) {
         this.page = page;
         this.data = data;
+    }
+
+    public void setOnSourceChanged(Runnable onSourceChanged) {
+        this.onSourceChanged = onSourceChanged;
+    }
+
+    protected void notifySourceChanged() {
+        if (onSourceChanged != null) {
+            onSourceChanged.run();
+        }
     }
 
     public Page getPage() {

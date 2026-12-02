@@ -85,7 +85,7 @@ public class AnomalyService {
         this.database = database;
         this.consumptionService = Objects.requireNonNull(consumptionService, "consumptionService must not be null");
         this.thresholdPercent = validatePositiveFinite(initialThresholdPercent, "thresholdPercent");
-        this.baselineDays = DEFAULT_BASELINE_DAYS;
+        this.baselineDays = database != null ? database.getAnomalyBaselineDays() : DEFAULT_BASELINE_DAYS;
         this.minHistoryDays = DEFAULT_MIN_HISTORY_DAYS;
     }
 
@@ -103,15 +103,21 @@ public class AnomalyService {
         }
     }
 
-    public int getBaselineDays() {
+    public synchronized int getBaselineDays() {
+        if (database != null) {
+            this.baselineDays = database.getAnomalyBaselineDays();
+        }
         return baselineDays;
     }
 
-    public void setBaselineDays(int baselineDays) {
+    public synchronized void setBaselineDays(int baselineDays) {
         if (baselineDays < 1) {
             throw new IllegalArgumentException("baselineDays must be at least 1");
         }
         this.baselineDays = baselineDays;
+        if (database != null) {
+            database.setAnomalyBaselineDays(baselineDays);
+        }
     }
 
     public int getMinHistoryDays() {
@@ -248,7 +254,7 @@ public class AnomalyService {
             alert.getDate(),
             alert.getActualUse(),
             alert.getPercentIncrease(),
-            baselineDays,
+            getBaselineDays(),
             alert.getBaselineUse(),
             getThresholdPercent()
         );
@@ -279,7 +285,8 @@ public class AnomalyService {
             return Optional.empty();
         }
 
-        LocalDate windowStart = date.minusDays(baselineDays);
+        int activeBaselineDays = getBaselineDays();
+        LocalDate windowStart = date.minusDays(activeBaselineDays);
         LocalDate windowEnd = date.minusDays(1);
         if (windowEnd.isBefore(firstReadingDate.plusDays(1))) {
             return Optional.empty();

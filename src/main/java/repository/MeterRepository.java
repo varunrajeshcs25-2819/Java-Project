@@ -41,6 +41,32 @@ public class MeterRepository {
         }
     }
 
+    public void update(Meter meter) {
+        String sql = "UPDATE meters SET building_id = ?, meter_code = ?, unit = ?, active = ? WHERE id = ?";
+        try (Connection conn = database.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, meter.getBuildingId());
+            ps.setString(2, meter.getMeterCode());
+            ps.setString(3, meter.getUnit() != null ? meter.getUnit() : "litres");
+            ps.setInt(4, meter.isActive() ? 1 : 0);
+            ps.setInt(5, meter.getId());
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new IllegalStateException("Failed to update meter id=" + meter.getId(), e);
+        }
+    }
+
+    public void delete(int meterId) {
+        String sql = "DELETE FROM meters WHERE id = ?";
+        try (Connection conn = database.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, meterId);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new IllegalStateException("Failed to delete meter id=" + meterId, e);
+        }
+    }
+
     public List<Meter> findByBuilding(int buildingId) {
         String sql = "SELECT id, building_id, meter_code, unit, active FROM meters WHERE building_id = ? ORDER BY meter_code ASC";
         List<Meter> result = new ArrayList<>();
@@ -70,6 +96,19 @@ public class MeterRepository {
             return result;
         } catch (SQLException e) {
             throw new IllegalStateException("Failed to load meters", e);
+        }
+    }
+
+    public java.util.Optional<Meter> findById(int id) {
+        String sql = "SELECT id, building_id, meter_code, unit, active FROM meters WHERE id = ?";
+        try (Connection conn = database.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, id);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? java.util.Optional.of(mapRow(rs)) : java.util.Optional.empty();
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("Failed to find meter id=" + id, e);
         }
     }
 

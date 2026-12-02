@@ -1,13 +1,19 @@
 package ui.data;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Random;
@@ -23,9 +29,14 @@ import model.InvalidReadingException;
 import model.LabMeter;
 import model.Meter;
 import model.Reading;
+import report.CsvReadingImporter;
+import report.Report;
+import report.ReportService;
+import service.BuildingConsumption;
+import service.RecommendationService;
+import service.TrendPoint;
 import ui.UiConstants;
 import ui.UiFormat;
-import service.TrendPoint;
 
 /**
  * In-memory campus data used while building and demoing the interface.
@@ -505,5 +516,112 @@ public class MockDataSource implements UiDataSource {
     @Override
     public synchronized void setBaselineDays(int days) {
         this.baselineDays = days;
+    }
+
+    @Override
+    public synchronized CsvReadingImporter.ImportResult importReadingsCsv(Path csvPath) throws IOException {
+        List<String> lines = Files.readAllLines(csvPath, StandardCharsets.UTF_8);
+        Map<String, Meter> metersByCode = new HashMap<>();
+        for (Meter m : meters) {
+            if (m.getMeterCode() != null) {
+                metersByCode.put(m.getMeterCode().trim().toUpperCase(Locale.ROOT), m);
+            }
+        }
+        List<CsvReadingImporter.RowResult> results = new ArrayList<>();
+        int accepted = 0;
+        int rejected = 0;
+        for (int i = 0; i < lines.size(); i++) {
+            String raw = lines.get(i).trim();
+            if (raw.isEmpty()) {
+                continue;
+            }
+            String[] parts = raw.split(",", -1);
+            if (i == 0 && parts.length > 0 && parts[0].trim().toLowerCase(Locale.ROOT).startsWith("meter")) {
+                continue;
+            }
+            if (parts.length < 3) {
+                rejected++;
+                results.add(new CsvReadingImporter.RowResult(i + 1, "", "", "", false,
+                        "Expected meterCode,readingDate,value"));
+                continue;
+            }
+            String code = parts[0].trim();
+            String dateStr = parts[1].trim();
+            String valStr = parts[2].trim();
+            String note = parts.length >= 4 ? parts[3].trim() : "Imported via CSV";
+            Meter meter = metersByCode.get(code.toUpperCase(Locale.ROOT));
+            if (meter == null) {
+                rejected++;
+                results.add(new CsvReadingImporter.RowResult(i + 1, code, dateStr, valStr, false,
+                        "Unknown meter code: " + code));
+                continue;
+            }
+            try {
+                LocalDate date = LocalDate.parse(dateStr);
+                double val = Double.parseDouble(valStr);
+                addReading(new Reading(0, meter.getId(), date, val, LocalDateTime.now(), note));
+                accepted++;
+                results.add(new CsvReadingImporter.RowResult(i + 1, code, dateStr, valStr, true, "Accepted"));
+            } catch (DateTimeParseException | NumberFormatException | InvalidReadingException e) {
+                rejected++;
+                results.add(new CsvReadingImporter.RowResult(i + 1, code, dateStr, valStr, false, e.getMessage()));
+            }
+        }
+        return new CsvReadingImporter.ImportResult(accepted + rejected, accepted, rejected, results);
+    }
+
+    @Override
+    public synchronized Report generateReport(LocalDate from, LocalDate to) {
+        List<TrendPoint> trend = getDailyTrend(from, to);
+        double total = trend.stream().mapToDouble(TrendPoint::getLitres).sum();
+        double dailyAvg = trend.isEmpty() ? 0.0 : total / trend.size();
+        TrendPoint peak = total > 0.0
+                ? trend.stream().max(Comparator.comparingDouble(TrendPoint::getLitres)).orElse(null)
+                : null;
+
+        long days = Math.max(1L, ChronoUnit.DAYS.between(from, to) + 1L);
+        Map<Integer, Building> buildingMap = new HashMap<>();
+        for (Building b : buildings) {
+            buildingMap.put(b.getId(), b);
+        }
+        Map<Integer, String> meterCodes = new HashMap<>();
+        for (Meter m : meters) {
+            meterCodes.put(m.getId(), m.getMeterCode());
+        }
+
+        List<BuildingUsage> usages = compareBuildings(from, to);
+        List<BuildingConsumption> ranked = new ArrayList<>(usages.size());
+        for (int i = 0; i < usages.size(); i++) {
+            BuildingUsage u = usages.get(i);
+            Building b = buildingMap.getOrDefault(u.buildingId(),
+                    new Building(u.buildingId(), u.buildingName(), u.areaType(), ""));
+            ranked.add(new BuildingConsumption(i + 1, b, u.totalLitres(), u.totalLitres() / days, u.sharePercent()));
+        }
+
+        List<Alert> rawAlerts = getAlerts(from, to);
+        List<Report.AlertLine> alertLines = rawAlerts.stream()
+                .sorted(Comparator.comparing(Alert::getDate))
+                .map(a -> {
+                    Building b = buildingMap.get(a.getBuildingId());
+                    String bName = b != null ? b.getName() : "Unknown";
+                    String mCode = meterCodes.getOrDefault(a.getMeterId(), "#" + a.getMeterId());
+                    return new Report.AlertLine(a.getDate(), bName, mCode, a.getActualUse(),
+                            a.getBaselineUse(), a.getPercentIncrease(), a.getStatus(), explainAlert(a));
+                })
+                .toList();
+
+        RecommendationService recService = new RecommendationService();
+        return new Report(
+                from,
+                to,
+                LocalDateTime.now(),
+                total,
+                dailyAvg,
+                peak,
+                ranked,
+                ReportService.summarizeAreas(ranked, total),
+                alertLines,
+                recService.getCampusRecommendations(ranked, rawAlerts),
+                Report.DEFAULT_ANOMALY_NOTE);
     }
 }

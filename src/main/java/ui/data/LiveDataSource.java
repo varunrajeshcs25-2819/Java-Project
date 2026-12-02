@@ -1,5 +1,7 @@
 package ui.data;
 
+import java.io.IOException;
+import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -10,6 +12,9 @@ import model.AuditEntry;
 import model.Building;
 import model.Meter;
 import model.Reading;
+import report.CsvReadingImporter;
+import report.Report;
+import report.ReportService;
 import repository.AlertRepository;
 import repository.AuditRepository;
 import repository.BuildingRepository;
@@ -20,6 +25,7 @@ import repository.ReadingRepository;
 import service.AnomalyService;
 import service.BuildingConsumption;
 import service.ConsumptionService;
+import service.RecommendationService;
 import service.TrendPoint;
 import service.ValidationResult;
 import service.ValidationService;
@@ -43,6 +49,9 @@ public class LiveDataSource implements UiDataSource {
     private final ValidationService validationService;
     private final ConsumptionService consumptionService;
     private final AnomalyService anomalyService;
+    private final RecommendationService recommendationService;
+    private final ReportService reportService;
+    private final CsvReadingImporter csvReadingImporter;
 
     public LiveDataSource() {
         this(new Database());
@@ -60,16 +69,20 @@ public class LiveDataSource implements UiDataSource {
         this.consumptionService = new ConsumptionService(buildingRepository, meterRepository, readingRepository);
         this.anomalyService = new AnomalyService(database, readingRepository, meterRepository,
                 alertRepository, consumptionService);
+        this.recommendationService = new RecommendationService();
+        this.reportService = new ReportService(consumptionService, anomalyService,
+                recommendationService, buildingRepository, meterRepository);
+        this.csvReadingImporter = new CsvReadingImporter(meterRepository, readingRepository, validationService);
     }
 
     @Override
     public String getSourceLabel() {
-        return "Database: " + database.getDbPath().getFileName();
+        return isSampleData() ? "Sample data" : "Database: " + database.getDbPath().getFileName();
     }
 
     @Override
     public boolean isSampleData() {
-        return false;
+        return database.hasDemoData();
     }
 
     @Override
@@ -114,15 +127,15 @@ public class LiveDataSource implements UiDataSource {
 
     @Override
     public synchronized Meter saveMeter(Meter meter) {
-        if (meter.getId() != 0) {
-            throw new UnsupportedOperationException(
-                    "Changing an existing meter isn't supported by the database layer yet.");
-        }
         ValidationResult result = validationService.validateMeter(meter);
         if (!result.isValid()) {
             throw new IllegalArgumentException(result.getMessage());
         }
-        return meterRepository.save(meter);
+        if (meter.getId() == 0) {
+            return meterRepository.save(meter);
+        }
+        meterRepository.update(meter);
+        return meter;
     }
 
     // ----------------------------------------------------------------- readings
@@ -155,6 +168,11 @@ public class LiveDataSource implements UiDataSource {
     @Override
     public synchronized void deleteReading(int readingId) {
         readingRepository.delete(readingId);
+    }
+
+    @Override
+    public synchronized CsvReadingImporter.ImportResult importReadingsCsv(Path csvPath) throws IOException {
+        return csvReadingImporter.importFile(csvPath);
     }
 
     // -------------------------------------------------------------- consumption
@@ -206,6 +224,13 @@ public class LiveDataSource implements UiDataSource {
                 alert.getPercentIncrease());
     }
 
+    // ------------------------------------------------------------------ reports
+
+    @Override
+    public synchronized Report generateReport(LocalDate from, LocalDate to) {
+        return reportService.generate(from, to);
+    }
+
     // --------------------------------------------------------- history/settings
 
     @Override
@@ -241,5 +266,20 @@ public class LiveDataSource implements UiDataSource {
     @Override
     public synchronized void removeDemoData() {
         demoDataLoader.removeDemoData();
+    }
+
+    @Override
+    public boolean supportsBackup() {
+        return true;
+    }
+
+    @Override
+    public synchronized void backupDatabase(Path targetPath) {
+        database.backupDatabase(targetPath);
+    }
+
+    @Override
+    public synchronized void restoreDatabase(Path sourcePath) {
+        database.restoreDatabase(sourcePath);
     }
 }

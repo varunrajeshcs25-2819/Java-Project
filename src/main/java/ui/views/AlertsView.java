@@ -24,8 +24,11 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import model.Alert;
+import model.AreaType;
 import model.Building;
 import model.Meter;
+import service.Recommendation;
+import service.RecommendationService;
 import ui.Page;
 import ui.UiConstants;
 import ui.UiFormat;
@@ -39,10 +42,11 @@ import ui.data.UiDataSource;
  */
 public class AlertsView extends BaseView {
 
-    /** Table row: an alert plus the names and explanation shown for it. */
-    public record AlertRow(Alert alert, String buildingName, String meterCode, String explanation) {
+    /** Table row: an alert plus the names, area type, and explanation shown for it. */
+    public record AlertRow(Alert alert, String buildingName, AreaType areaType, String meterCode, String explanation) {
     }
 
+    private final RecommendationService recommendationService = new RecommendationService();
     private final ObservableList<AlertRow> rows = FXCollections.observableArrayList();
     private final FilteredList<AlertRow> filteredRows = new FilteredList<>(rows, r -> true);
     private final ObservableList<Building> buildingOptions = FXCollections.observableArrayList();
@@ -56,6 +60,7 @@ public class AlertsView extends BaseView {
     private Label detailTitle;
     private Label detailText;
     private Label detailNumbers;
+    private Label detailSuggestions;
 
     public AlertsView(UiDataSource data) {
         super(Page.ALERTS, data);
@@ -199,10 +204,12 @@ public class AlertsView extends BaseView {
         detailText = new Label();
         detailText.setWrapText(true);
         detailNumbers = Components.secondaryText("");
+        detailSuggestions = Components.secondaryText("");
+        detailSuggestions.managedProperty().bind(detailSuggestions.textProperty().isNotEmpty());
         Label note = Components.secondaryText(
                 "This flags unusual usage compared with the meter's own recent days. "
                         + "Check the meter and the readings around this date before acting on it.");
-        VBox card = Components.card(detailTitle, detailText, detailNumbers, note);
+        VBox card = Components.card(detailTitle, detailText, detailNumbers, detailSuggestions, note);
         card.setSpacing(UiConstants.SPACE_S);
         return card;
     }
@@ -212,6 +219,7 @@ public class AlertsView extends BaseView {
             detailTitle.setText("Select an alert to see the details");
             detailText.setText("");
             detailNumbers.setText("");
+            detailSuggestions.setText("");
             return;
         }
         Alert a = row.alert();
@@ -219,6 +227,20 @@ public class AlertsView extends BaseView {
         detailText.setText(row.explanation());
         double extra = a.getActualUse() - a.getBaselineUse();
         detailNumbers.setText("About " + UiFormat.litres(extra, false) + " more than a typical day for this meter.");
+
+        List<Recommendation> tips = recommendationService.getRecommendations(row.areaType());
+        if (tips.isEmpty()) {
+            detailSuggestions.setText("");
+        } else {
+            StringBuilder sb = new StringBuilder("Suggested checks: ");
+            for (int i = 0; i < Math.min(2, tips.size()); i++) {
+                if (i > 0) {
+                    sb.append(" · ");
+                }
+                sb.append(tips.get(i).getTitle());
+            }
+            detailSuggestions.setText(sb.toString());
+        }
     }
 
     // ----------------------------------------------------------------- loading
@@ -260,6 +282,7 @@ public class AlertsView extends BaseView {
             Meter m = mById.get(a.getMeterId());
             return new AlertRow(a,
                     b == null ? "Unknown" : b.getName(),
+                    b == null ? null : b.getAreaType(),
                     m == null ? "#" + a.getMeterId() : m.getMeterCode(),
                     data.explainAlert(a));
         }).toList();
