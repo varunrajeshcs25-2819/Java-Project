@@ -31,10 +31,14 @@ src/test/java/
   repository/   DataLayerTest
   service/      ValidationServiceTest, ConsumptionServiceTest, AnomalyAndRecommendationServiceTest
   report/       ReportAndExportTest
+  ui/data/      UiDataSourceIntegrationTest
 docs/
+  PROJECT_DOCUMENTATION.md
   TEST_PLAN.md
   DEMO_SCRIPT.md
 ```
+
+See [docs/PROJECT_DOCUMENTATION.md](docs/PROJECT_DOCUMENTATION.md) for the complete project write-up (technology stack, architecture, database schema, worked calculation/anomaly formulas, and Java OOP concept mapping).
 
 ---
 
