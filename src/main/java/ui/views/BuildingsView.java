@@ -330,7 +330,8 @@ public class BuildingsView extends BaseView {
         boolean isNew = editing == null;
         Building building = new Building(isNew ? 0 : editing.getId(), name, type, notes);
         runInBackground(() -> data.saveBuilding(building),
-                saved -> reload(saved.getId(), isNew ? "Building added." : "Changes saved."));
+                saved -> reload(saved.getId(), isNew ? "Building added." : "Changes saved."),
+                error -> Fields.showError(nameError, nameInput, String.valueOf(error.getMessage())));
     }
 
     private void deleteBuilding() {
@@ -449,7 +450,8 @@ public class BuildingsView extends BaseView {
         meter.setMeterCode(code);
         meter.setUnit("litres");
         meter.setActive(true);
-        runInBackground(() -> data.saveMeter(meter), saved -> reload(b.getId(), null));
+        runInBackground(() -> data.saveMeter(meter), saved -> reload(b.getId(), null),
+                error -> Fields.showError(meterError, meterCodeInput, String.valueOf(error.getMessage())));
     }
 
     private void toggleActive() {
@@ -458,9 +460,14 @@ public class BuildingsView extends BaseView {
         if (m == null || selected == null) {
             return;
         }
-        m.setActive(!m.isActive());
+        boolean wasActive = m.isActive();
+        m.setActive(!wasActive);
         int buildingId = selected.building().getId();
-        runInBackground(() -> data.saveMeter(m), saved -> reload(buildingId, null));
+        runInBackground(() -> data.saveMeter(m), saved -> reload(buildingId, null), error -> {
+            m.setActive(wasActive);
+            Fields.showError(meterError, meterCodeInput, error instanceof UnsupportedOperationException
+                    ? "Meters can't be marked inactive yet." : String.valueOf(error.getMessage()));
+        });
     }
 
     // ----------------------------------------------------------------- loading
