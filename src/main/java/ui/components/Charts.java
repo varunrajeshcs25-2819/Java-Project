@@ -59,6 +59,23 @@ public final class Charts {
         return axis;
     }
 
+    /** Sets a value axis to 0..a round number above max, with about the given number of ticks. */
+    public static void fitAxis(NumberAxis axis, double max, int ticks) {
+        double rawStep = Math.max(1, max) / ticks;
+        double magnitude = Math.pow(10, Math.floor(Math.log10(rawStep)));
+        double step = magnitude;
+        for (double m : new double[] {1, 2, 2.5, 5, 10}) {
+            if (magnitude * m >= rawStep) {
+                step = magnitude * m;
+                break;
+            }
+        }
+        axis.setAutoRanging(false);
+        axis.setLowerBound(0);
+        axis.setUpperBound(Math.ceil(max / step) * step);
+        axis.setTickUnit(step);
+    }
+
     /** Moves the date axis to a new range without rebuilding the chart. */
     public static void setDateRange(NumberAxis axis, LocalDate from, LocalDate to, int tickDays) {
         axis.setLowerBound(from.toEpochDay());
