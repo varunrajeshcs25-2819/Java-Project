@@ -520,7 +520,8 @@ public class MockDataSource implements UiDataSource {
 
     @Override
     public synchronized CsvReadingImporter.ImportResult importReadingsCsv(Path csvPath) throws IOException {
-        List<String> lines = Files.readAllLines(csvPath, StandardCharsets.UTF_8);
+        String content = Files.readString(csvPath, StandardCharsets.UTF_8);
+        List<String> lines = CsvReadingImporter.splitLines(content);
         Map<String, Meter> metersByCode = new HashMap<>();
         for (Meter m : meters) {
             if (m.getMeterCode() != null) {
@@ -535,20 +536,20 @@ public class MockDataSource implements UiDataSource {
             if (raw.isEmpty()) {
                 continue;
             }
-            String[] parts = raw.split(",", -1);
-            if (i == 0 && parts.length > 0 && parts[0].trim().toLowerCase(Locale.ROOT).startsWith("meter")) {
+            List<String> cells = CsvReadingImporter.parseCsvRow(raw);
+            if (i == 0 && !cells.isEmpty() && cells.get(0).trim().toLowerCase(Locale.ROOT).startsWith("meter")) {
                 continue;
             }
-            if (parts.length < 3) {
+            if (cells.size() < 3) {
                 rejected++;
                 results.add(new CsvReadingImporter.RowResult(i + 1, "", "", "", false,
                         "Expected meterCode,readingDate,value"));
                 continue;
             }
-            String code = parts[0].trim();
-            String dateStr = parts[1].trim();
-            String valStr = parts[2].trim();
-            String note = parts.length >= 4 ? parts[3].trim() : "Imported via CSV";
+            String code = cells.get(0).trim();
+            String dateStr = cells.get(1).trim();
+            String valStr = cells.get(2).trim();
+            String note = cells.size() >= 4 ? cells.get(3).trim() : "Imported via CSV";
             Meter meter = metersByCode.get(code.toUpperCase(Locale.ROOT));
             if (meter == null) {
                 rejected++;

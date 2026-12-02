@@ -79,6 +79,8 @@ class DataLayerTest {
         db.setAnomalyBaselineDays(10);
         assertEquals(10, db.getAnomalyBaselineDays());
 
+        assertThrows(IllegalArgumentException.class, () -> db.backupDatabase(dbFile));
+
         db.backupDatabase(backupFile);
         assertTrue(Files.exists(backupFile));
 

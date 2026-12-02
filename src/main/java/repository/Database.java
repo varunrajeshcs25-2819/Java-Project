@@ -180,6 +180,9 @@ public class Database {
     public void backupDatabase(Path targetPath) {
         try {
             Path resolved = targetPath.toAbsolutePath();
+            if (resolved.equals(dbPath)) {
+                throw new IllegalArgumentException("Backup destination must be different from the active database file.");
+            }
             if (resolved.getParent() != null) {
                 Files.createDirectories(resolved.getParent());
             }
@@ -190,6 +193,8 @@ public class Database {
                  Statement stmt = conn.createStatement()) {
                 stmt.execute(sql);
             }
+        } catch (IllegalArgumentException e) {
+            throw e;
         } catch (Exception e) {
             throw new IllegalStateException("Failed to back up database to " + targetPath, e);
         }
@@ -200,6 +205,10 @@ public class Database {
             Path resolvedSource = sourcePath.toAbsolutePath();
             if (!Files.exists(resolvedSource)) {
                 throw new IllegalArgumentException("Backup file does not exist: " + resolvedSource);
+            }
+            if (resolvedSource.equals(dbPath)) {
+                initializeSchema();
+                return;
             }
             Files.copy(resolvedSource, dbPath, StandardCopyOption.REPLACE_EXISTING);
             initializeSchema();

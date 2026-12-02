@@ -170,7 +170,7 @@ public class CsvReadingImporter {
         return first.equals("metercode") || first.equals("meter_code") || first.equals("meter");
     }
 
-    private static List<String> splitLines(String content) {
+    public static List<String> splitLines(String content) {
         List<String> lines = new ArrayList<>();
         StringBuilder current = new StringBuilder();
         boolean inQuotes = false;
@@ -195,7 +195,7 @@ public class CsvReadingImporter {
         return lines;
     }
 
-    static List<String> parseCsvRow(String row) {
+    public static List<String> parseCsvRow(String row) {
         List<String> cells = new ArrayList<>();
         StringBuilder current = new StringBuilder();
         boolean inQuotes = false;
